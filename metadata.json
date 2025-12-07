@@ -1,0 +1,5 @@
+{
+  "name": "Guardian Teacher Application",
+  "description": "A comprehensive dashboard for homeroom teachers to manage student biodata, track learning styles, and generate professional PDF reports.",
+  "requestFramePermissions": []
+}
