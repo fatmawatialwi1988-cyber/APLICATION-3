@@ -1,12 +1,12 @@
+
 import React, { useState } from 'react';
-import { BookOpen, ArrowRight, Lock, Mail, Loader2, AlertCircle } from 'lucide-react';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
-import { auth } from '../services/firebase';
+import { BookOpen, ArrowRight, Lock, Mail, Loader2, AlertCircle, CheckSquare, Square } from 'lucide-react';
+import { authService } from '../services/firebase'; // Menggunakan mock service
 
 export const AuthScreen = () => {
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [password, setPassword] = useState(''); // Password hanya formalitas di mode offline
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,55 +16,21 @@ export const AuthScreen = () => {
     setLoading(true);
 
     try {
-      if (isLogin) {
-        await signInWithEmailAndPassword(auth, email, password);
-      } else {
-        await createUserWithEmailAndPassword(auth, email, password);
+      if (!email.includes('@')) {
+        throw new Error("Format email tidak valid.");
       }
-      // Loading state tidak perlu diset false di sini karena App.tsx akan mendeteksi user login 
-      // dan meng-unmount komponen ini.
+      if (password.length < 4) {
+        throw new Error("Kata sandi minimal 4 karakter.");
+      }
+
+      // Login & Register menggunakan logika yang sama di Local Storage mode
+      // User dibedakan berdasarkan email
+      await authService.login(email);
+      
+      // State App.tsx akan mendeteksi perubahan authService secara otomatis
     } catch (err: any) {
       console.error("Auth Error:", err);
-      let msg = "Terjadi kesalahan. Silakan coba lagi.";
-      
-      // Mapping Kode Error Firebase ke Pesan Bahasa Indonesia yang Jelas
-      switch (err.code) {
-        case 'auth/invalid-email':
-          msg = "Format email tidak valid. Harap periksa penulisan email.";
-          break;
-        case 'auth/user-not-found':
-          msg = "Akun tidak ditemukan. Silakan daftar jika belum punya akun.";
-          break;
-        case 'auth/wrong-password':
-          msg = "Kata sandi salah. Harap coba lagi.";
-          break;
-        case 'auth/invalid-credential':
-          msg = "Email atau kata sandi salah.";
-          break;
-        case 'auth/email-already-in-use':
-          msg = "Email ini sudah terdaftar. Silakan login.";
-          break;
-        case 'auth/weak-password':
-          msg = "Kata sandi terlalu lemah (minimal 6 karakter).";
-          break;
-        case 'auth/network-request-failed':
-          msg = "Gagal terhubung ke server. Periksa koneksi internet Anda.";
-          break;
-        case 'auth/too-many-requests':
-          msg = "Terlalu banyak percobaan gagal. Silakan tunggu beberapa saat.";
-          break;
-        case 'auth/operation-not-allowed':
-          msg = "Metode login ini belum diaktifkan oleh sistem.";
-          break;
-        default:
-          // Jika ada pesan spesifik lain dari Firebase yang tidak tertangkap case di atas
-          if (err.message && err.message.includes('network')) {
-             msg = "Masalah koneksi jaringan.";
-          }
-          break;
-      }
-      
-      setError(msg);
+      setError(err.message || "Terjadi kesalahan.");
       setLoading(false);
     }
   };
@@ -79,19 +45,28 @@ export const AuthScreen = () => {
             <BookOpen size={32} className="text-teal-600" />
           </div>
           <h1 className="text-2xl font-bold text-teal-900">Guardian Teacher</h1>
-          <p className="text-teal-600 text-sm mt-1">Aplikasi Manajemen Wali Kelas</p>
+          <p className="text-teal-600 text-sm mt-1">Aplikasi Manajemen Wali Kelas (Offline Mode)</p>
         </div>
 
         {/* Auth Form */}
         <div className="p-8">
           <h2 className="text-xl font-bold text-gray-800 mb-6 flex items-center gap-2">
-            {isLogin ? 'Masuk Aplikasi' : 'Daftar Akun Baru'}
+            {isLogin ? 'Masuk Aplikasi' : 'Buat Akun Lokal'}
           </h2>
+          
+          <div className="mb-4 p-3 bg-blue-50 text-blue-700 text-xs rounded-lg border border-blue-100">
+             Info: Aplikasi berjalan dalam <strong>Mode Penyimpanan Lokal</strong>. Data Anda tersimpan aman di browser perangkat ini dan tidak memerlukan koneksi internet.
+          </div>
 
           {error && (
-            <div className="mb-6 p-3 bg-red-50 text-red-600 text-sm rounded-lg flex items-start gap-2 border border-red-100">
-              <AlertCircle size={16} className="mt-0.5 flex-shrink-0" /> 
-              <span>{error}</span>
+            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl flex items-start gap-3 shadow-sm animate-pulse">
+              <div className="bg-red-100 p-1 rounded-full text-red-600 flex-shrink-0 mt-0.5">
+                <AlertCircle size={16} />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-bold text-red-800">Gagal</p>
+                <p className="text-sm text-red-600 mt-0.5 leading-snug">{error}</p>
+              </div>
             </div>
           )}
 
@@ -127,7 +102,7 @@ export const AuthScreen = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-teal-500 focus:border-teal-500 outline-none transition-all bg-gray-50 focus:bg-white" 
                   placeholder="••••••••"
-                  minLength={6}
+                  minLength={4}
                   disabled={loading}
                 />
               </div>
@@ -136,7 +111,7 @@ export const AuthScreen = () => {
             <button 
               type="submit" 
               disabled={loading}
-              className={`w-full font-bold py-3.5 rounded-xl transition-all shadow-lg flex justify-center items-center gap-2 mt-4 ${
+              className={`w-full font-bold py-3.5 rounded-xl transition-all shadow-lg flex justify-center items-center gap-2 mt-6 ${
                 loading 
                 ? 'bg-teal-400 text-teal-100 cursor-not-allowed' 
                 : 'bg-teal-600 hover:bg-teal-700 text-white shadow-teal-600/20 hover:scale-[1.02] active:scale-95'
@@ -148,7 +123,7 @@ export const AuthScreen = () => {
                 </>
               ) : (
                 <>
-                  {isLogin ? 'Masuk Sekarang' : 'Buat Akun'} <ArrowRight size={20} />
+                  {isLogin ? 'Masuk' : 'Daftar'} <ArrowRight size={20} />
                 </>
               )}
             </button>
@@ -168,7 +143,7 @@ export const AuthScreen = () => {
               className="ml-2 font-bold text-teal-600 hover:text-teal-800 hover:underline transition-all"
               disabled={loading}
             >
-              {isLogin ? 'Daftar di sini' : 'Masuk di sini'}
+              {isLogin ? 'Buat Baru' : 'Masuk'}
             </button>
           </p>
         </div>

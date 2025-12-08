@@ -1,20 +1,10 @@
+
 import React, { useState, useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
-import { 
-  signInWithCustomToken, 
-  onAuthStateChanged, 
-  User as FirebaseUser,
-  signOut
-} from 'firebase/auth';
-import { 
-  collection, 
-  doc, 
-  setDoc, 
-  deleteDoc, 
-  onSnapshot
-} from 'firebase/firestore';
 
-import { auth, db, APP_ID } from './services/firebase';
+// Menggunakan Mock Service Lokal
+import { authService, dbService, MockUser } from './services/firebase';
+
 import { Navbar } from './components/Navbar';
 import { StudentList } from './components/StudentList';
 import { StudentForm } from './components/StudentForm';
@@ -23,16 +13,9 @@ import { ReportPreview } from './components/ReportPreview';
 import { AuthScreen } from './components/AuthScreen';
 import { Student, UserProfile, ViewState, DashboardTab } from './types';
 
-// Global variable check for pre-authenticated token from some environments
-declare global {
-  interface Window {
-    __initial_auth_token?: string;
-  }
-}
-
 const App = () => {
   // State
-  const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [user, setUser] = useState<MockUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [students, setStudents] = useState<Student[]>([]);
   
@@ -45,77 +28,44 @@ const App = () => {
   // --- Auth & Data Loading Effects ---
 
   useEffect(() => {
-    const initAuth = async () => {
-      try {
-        if (window.__initial_auth_token) {
-          // If the system provides a token, use it automatically
-          await signInWithCustomToken(auth, window.__initial_auth_token);
-        } else {
-          // Otherwise, stop loading and wait for manual user login via AuthScreen
-          setLoading(false);
-        }
-      } catch (error) {
-        console.error("Auth error:", error);
-        setLoading(false);
-      }
-    };
-
-    initAuth();
-
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+    // Listener Auth
+    const unsubscribe = authService.onAuthStateChanged((currentUser) => {
       setUser(currentUser);
+      
       if (currentUser) {
-        setLoading(true); // User found, start loading profile
+        setLoading(true);
+        // Load Profile
+        dbService.getProfile(currentUser.uid).then((prof) => {
+          if (prof) {
+            setProfile(prof);
+            setView('dashboard');
+          } else {
+            setProfile(null);
+            setView('setup');
+          }
+          setLoading(false);
+        });
       } else {
-        setLoading(false); // No user, stop loading to show AuthScreen
+        setLoading(false);
         setView('auth');
         setProfile(null);
         setStudents([]);
       }
     });
+
     return () => unsubscribe();
   }, []);
 
-  // Fetch Profile and Students when User exists
+  // Fetch Students when User exists
   useEffect(() => {
     if (!user) return;
 
-    // 1. Profile Listener
-    const profileRef = doc(db, 'artifacts', APP_ID, 'users', user.uid, 'data', 'profile');
-    const unsubProfile = onSnapshot(profileRef, (docSnap) => {
-      if (docSnap.exists()) {
-        setProfile(docSnap.data() as UserProfile);
-        if (view === 'auth' || view === 'setup') {
-          setView('dashboard');
-        }
-      } else {
-        setProfile(null);
-        setView('setup');
-      }
-      setLoading(false);
-    }, (err) => {
-      console.error("Profile sync error:", err);
-      setLoading(false);
+    // Subscribe to students data
+    const unsubscribeStudents = dbService.subscribeStudents(user.uid, (data) => {
+      setStudents(data);
     });
 
-    // 2. Students Listener
-    const studentsRef = collection(db, 'artifacts', APP_ID, 'users', user.uid, 'students');
-    const unsubStudents = onSnapshot(studentsRef, (snapshot) => {
-      const studentsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as Student[];
-      
-      // Sort: Newest first
-      studentsData.sort((a, b) => b.createdAt - a.createdAt);
-      setStudents(studentsData);
-    }, (err) => console.error("Students sync error:", err));
-
-    return () => {
-      unsubProfile();
-      unsubStudents();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => unsubscribeStudents();
   }, [user]);
 
   // --- Actions ---
@@ -123,11 +73,9 @@ const App = () => {
   const handleSaveProfile = async (data: { name: string; school: string }) => {
     if (!user) return;
     try {
-      await setDoc(doc(db, 'artifacts', APP_ID, 'users', user.uid, 'data', 'profile'), {
-        ...data,
-        joinedAt: Date.now()
-      });
-      // View update handled by snapshot listener
+      const newProfile = await dbService.saveProfile(user.uid, data);
+      setProfile(newProfile);
+      setView('dashboard');
     } catch (error) {
       console.error("Error saving profile:", error);
       alert("Gagal menyimpan profil.");
@@ -137,11 +85,7 @@ const App = () => {
   const handleAddStudent = async (data: Omit<Student, 'id' | 'createdAt'>) => {
     if (!user) return;
     try {
-      const newDocRef = doc(collection(db, 'artifacts', APP_ID, 'users', user.uid, 'students'));
-      await setDoc(newDocRef, {
-        ...data,
-        createdAt: Date.now()
-      });
+      await dbService.addStudent(user.uid, data);
       setActiveTab('list');
     } catch (error) {
       console.error("Error adding student:", error);
@@ -153,7 +97,7 @@ const App = () => {
     if (!user) return;
     if (window.confirm('Hapus data siswa ini secara permanen?')) {
       try {
-        await deleteDoc(doc(db, 'artifacts', APP_ID, 'users', user.uid, 'students', id));
+        await dbService.deleteStudent(user.uid, id);
       } catch (error) {
         console.error("Error deleting:", error);
       }
@@ -162,8 +106,7 @@ const App = () => {
 
   const handleLogout = async () => {
     if (window.confirm("Keluar dari aplikasi?")) {
-      await signOut(auth);
-      setView('auth');
+      await authService.logout();
     }
   };
 
